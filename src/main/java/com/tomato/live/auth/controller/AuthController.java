@@ -55,5 +55,10 @@ public class AuthController {
 	
 	    return ResponseEntity.ok(response);
 	}
+	
+	@GetMapping("/me")
+	public String me(org.springframework.security.core.Authentication authentication) {
+	    return authentication.getName();
+	}
 
 }

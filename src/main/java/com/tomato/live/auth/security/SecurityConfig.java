@@ -1,53 +1,48 @@
-
 package com.tomato.live.auth.security;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
-import org.springframework.security.config.Customizer;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http)
+    public SecurityFilterChain securityFilterChain(HttpSecurity http,
+                                                   JwtAuthenticationFilter jwtFilter)
             throws Exception {
 
         http
-            // Disable CSRF because our API will use JWT tokens
             .csrf(csrf -> csrf.disable())
-
-            // We don't need browser-based form login
             .formLogin(form -> form.disable())
-
-            // We don't need HTTP Basic authentication
             .httpBasic(basic -> basic.disable())
-
-            // Our API will be stateless
             .sessionManagement(session ->
-                    session.sessionCreationPolicy(
-                            SessionCreationPolicy.STATELESS
-                    )
-            )
+                    session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 
-            // Define endpoint access rules
             .authorizeHttpRequests(auth -> auth
+                    .requestMatchers(HttpMethod.POST,
+                            "/api/auth/register", "/api/auth/login").permitAll()
+                    .requestMatchers("/actuator/health", "/error").permitAll()
+                    .requestMatchers(HttpMethod.POST, "/api/orders").hasRole("CUSTOMER")
+                    .requestMatchers(HttpMethod.POST, "/api/orders/*/status")
+                            .hasAnyRole("RESTAURANT", "RIDER", "ADMIN")
+                    .requestMatchers("/api/riders/**").hasRole("RIDER")
+                    .anyRequest().authenticated())
 
-                    .requestMatchers(
-                            HttpMethod.POST,
-                            "/api/auth/register",
-                            "/api/auth/login"
-                    ).permitAll()
+            // no or bad token -> 401
+            .exceptionHandling(e -> e.authenticationEntryPoint(
+                    new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
 
-                    .requestMatchers("/actuator/health").permitAll()
-
-                    .anyRequest().authenticated()
-            );
+            // read the token before Spring checks access
+            .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
     }
