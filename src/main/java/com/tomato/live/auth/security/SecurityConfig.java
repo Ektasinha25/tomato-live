@@ -31,9 +31,25 @@ public class SecurityConfig {
                     .requestMatchers(HttpMethod.POST,
                             "/api/auth/register", "/api/auth/login").permitAll()
                     .requestMatchers("/actuator/health", "/error").permitAll()
+
+                    // Public docs (OpenAPI / Swagger UI)
+                    .requestMatchers("/docs", "/docs/**", "/v3/api-docs/**",
+                            "/swagger-ui/**", "/swagger-ui.html").permitAll()
+
+                    // The payment provider has no JWT; it proves itself with an
+                    // HMAC signature that the webhook handler verifies.
+                    .requestMatchers(HttpMethod.POST, "/api/payments/webhook").permitAll()
+
+                    // Test-actor creation: the evaluator has no token yet.
+                    // The controller itself must refuse unless the env flag is on.
+                    .requestMatchers(HttpMethod.POST, "/api/eval/actors").permitAll()
+
                     .requestMatchers(HttpMethod.POST, "/api/orders").hasRole("CUSTOMER")
+
+                    // CUSTOMER is included so a customer can cancel their own order.
+                    // The service decides which transitions each role may make.
                     .requestMatchers(HttpMethod.POST, "/api/orders/*/status")
-                            .hasAnyRole("RESTAURANT", "RIDER", "ADMIN")
+                            .hasAnyRole("CUSTOMER", "RESTAURANT", "RIDER", "ADMIN")
                     .requestMatchers("/api/riders/**").hasRole("RIDER")
                     .anyRequest().authenticated())
 
