@@ -1,0 +1,17 @@
+
+package com.tomato.live.order.dto;
+
+import com.tomato.live.order.enums.OrderStatus;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+public record OrderResponse(
+
+        Long id,
+        Long restaurantId,
+        BigDecimal total,
+        OrderStatus status,
+        LocalDateTime createdAt
+
+) {}

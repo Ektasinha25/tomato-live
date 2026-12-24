@@ -1,0 +1,117 @@
+
+package com.tomato.live.order.entity;
+
+import com.tomato.live.order.enums.OrderStatus;
+
+import jakarta.persistence.*;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+@Entity
+@Table(
+    name = "orders",
+    uniqueConstraints = {
+        @UniqueConstraint(
+            name = "uk_order_customer_idempotency",
+            columnNames = {"customer_id", "idempotency_key"}
+        )
+    }
+)
+public class Order {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "customer_id", nullable = false)
+    private Long customerId;
+
+    @Column(name = "restaurant_id", nullable = false)
+    private Long restaurantId;
+
+    @Column(name = "delivery_latitude", nullable = false)
+    private BigDecimal deliveryLatitude;
+
+    @Column(name = "delivery_longitude", nullable = false)
+    private BigDecimal deliveryLongitude;
+
+    @Column(nullable = false, precision = 10, scale = 2)
+    private BigDecimal total;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private OrderStatus status;
+
+    @Column(name = "idempotency_key", nullable = false, length = 100)
+    private String idempotencyKey;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private LocalDateTime createdAt;
+
+    protected Order() {
+        // Required by JPA
+    }
+
+    public Order(
+            Long customerId,
+            Long restaurantId,
+            BigDecimal deliveryLatitude,
+            BigDecimal deliveryLongitude,
+            BigDecimal total,
+            String idempotencyKey) {
+
+        this.customerId = customerId;
+        this.restaurantId = restaurantId;
+        this.deliveryLatitude = deliveryLatitude;
+        this.deliveryLongitude = deliveryLongitude;
+        this.total = total;
+        this.idempotencyKey = idempotencyKey;
+        this.status = OrderStatus.PLACED;
+    }
+
+    @PrePersist
+    protected void onCreate() {
+        this.createdAt = LocalDateTime.now();
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public Long getCustomerId() {
+        return customerId;
+    }
+
+    public Long getRestaurantId() {
+        return restaurantId;
+    }
+
+    public BigDecimal getDeliveryLatitude() {
+        return deliveryLatitude;
+    }
+
+    public BigDecimal getDeliveryLongitude() {
+        return deliveryLongitude;
+    }
+
+    public BigDecimal getTotal() {
+        return total;
+    }
+
+    public OrderStatus getStatus() {
+        return status;
+    }
+
+    public String getIdempotencyKey() {
+        return idempotencyKey;
+    }
+
+    public LocalDateTime getCreatedAt() {
+        return createdAt;
+    }
+
+    public void updateStatus(OrderStatus status) {
+        this.status = status;
+    }
+}
