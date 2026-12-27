@@ -44,6 +44,9 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     /** How many orders of these statuses does this rider hold? (Used for capacity.) */
     long countByRiderIdAndStatusIn(Long riderId, Collection<OrderStatus> statuses);
 
+    /** The orders a rider is currently responsible for (live tracking needs them). */
+    List<Order> findByRiderIdAndStatusIn(Long riderId, Collection<OrderStatus> statuses);
+
     /**
      * Orders that are READY but still have no rider and nobody is being
      * asked about them right now. The dispatch worker retries these every

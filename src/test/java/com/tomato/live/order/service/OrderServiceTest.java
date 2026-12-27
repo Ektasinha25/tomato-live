@@ -20,6 +20,7 @@ import com.tomato.live.order.dto.OrderResponse;
 import com.tomato.live.order.entity.Order;
 import com.tomato.live.order.enums.OrderStatus;
 import com.tomato.live.order.repository.OrderRepository;
+import com.tomato.live.tracking.service.TrackingService;
 
 import java.math.BigDecimal;
 import java.util.Optional;
@@ -51,6 +52,7 @@ class OrderServiceTest {
     @Mock OrderRepository orderRepository;
     @Mock UserRepository userRepository;
     @Mock DispatchQueue dispatchQueue;
+    @Mock TrackingService trackingService;
     @InjectMocks OrderService orderService;
 
     private static final long ORDER_ID = 500L;
@@ -218,6 +220,27 @@ class OrderServiceTest {
         orderService.updateStatus(ORDER_ID, "rest@x.com", OrderStatus.READY);
 
         verify(dispatchQueue).enqueue(ORDER_ID);
+    }
+
+    @Test
+    void everyStatusChangeIsPushedToPeopleWatchingTheOrderLive() {
+        user(10, "rest@x.com", Role.RESTAURANT);
+        orderInStatus(OrderStatus.PLACED);
+
+        orderService.updateStatus(ORDER_ID, "rest@x.com", OrderStatus.ACCEPTED);
+
+        verify(trackingService).onOrderChanged(ORDER_ID);
+    }
+
+    @Test
+    void aRefusedStatusChangeIsNotPushedToWatchers() {
+        user(11, "other@x.com", Role.RESTAURANT);
+        orderInStatus(OrderStatus.PLACED);
+
+        assertEquals(403, statusOf(() ->
+                orderService.updateStatus(ORDER_ID, "other@x.com", OrderStatus.ACCEPTED)));
+
+        verify(trackingService, never()).onOrderChanged(anyLong());
     }
 
     @Test

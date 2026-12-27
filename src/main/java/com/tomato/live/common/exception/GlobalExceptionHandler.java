@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
@@ -76,7 +78,9 @@ public class GlobalExceptionHandler {
 
         ApiError body = ApiError.of(HttpStatus.BAD_REQUEST, "Validation failed",
                 request.getRequestURI(), fieldErrors);
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body);
     }
 
     // a required header is missing, e.g. no Idempotency-Key
@@ -165,10 +169,23 @@ public class GlobalExceptionHandler {
                 "Unexpected server error. Please try again later.", request);
     }
 
+    // A live-tracking client (SSE) closed its connection. That is perfectly normal
+    // (phone locked, app closed), so it is not an error worth a stack trace.
+    // (Spring always picks the most specific handler, so this wins over the catch-all.)
+    @ExceptionHandler(AsyncRequestNotUsableException.class)
+    public ResponseEntity<Void> handleClientGone(AsyncRequestNotUsableException ex, HttpServletRequest request) {
+        log.debug("Client disconnected from {} {}", request.getMethod(), request.getRequestURI());
+        return ResponseEntity.noContent().build();
+    }
+
     // ---------------- helper ----------------
 
     private ResponseEntity<ApiError> build(HttpStatus status, String message, HttpServletRequest request) {
+        // The content type is set explicitly on purpose. A live-tracking client sends
+        // "Accept: text/event-stream"; without this, Spring would try to write our JSON
+        // error as an event stream, fail, and send an EMPTY body.
         return ResponseEntity.status(status)
+                .contentType(MediaType.APPLICATION_JSON)
                 .body(ApiError.of(status, message, request.getRequestURI()));
     }
 }

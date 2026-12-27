@@ -1,5 +1,7 @@
 package com.tomato.live.auth.security;
 
+import jakarta.servlet.DispatcherType;
+
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -28,6 +30,9 @@ public class SecurityConfig {
                     session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 
             .authorizeHttpRequests(auth -> auth
+                    // A live stream (SSE) is "re-dispatched" by the server when it ends. That
+                    // second pass carries no token; the first pass already checked it.
+                    .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                     .requestMatchers(HttpMethod.POST,
                             "/api/auth/register", "/api/auth/login").permitAll()
                     .requestMatchers("/actuator/health", "/error").permitAll()

@@ -23,6 +23,7 @@ import com.tomato.live.order.enums.OrderStatus;
 import com.tomato.live.order.repository.OrderRepository;
 import com.tomato.live.rider.entity.RiderProfile;
 import com.tomato.live.rider.repository.RiderProfileRepository;
+import com.tomato.live.tracking.service.TrackingService;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -54,6 +55,7 @@ class OfferServiceTest {
     @Mock OrderRepository orderRepository;
     @Mock RiderProfileRepository riderProfileRepository;
     @Mock UserRepository userRepository;
+    @Mock TrackingService trackingService;
 
     private static final long ORDER_ID = 500L;
     private static final long RIDER_ID = 20L;
@@ -65,7 +67,7 @@ class OfferServiceTest {
 
     private void clockAt(Instant instant) {
         service = new OfferService(offerRepository, orderRepository, riderProfileRepository,
-                userRepository, Clock.fixed(instant, ZoneOffset.UTC), 30);
+                userRepository, trackingService, Clock.fixed(instant, ZoneOffset.UTC), 30);
     }
 
     @BeforeEach
@@ -173,6 +175,27 @@ class OfferServiceTest {
         assertEquals(ORDER_ID, r.orderId());
         assertEquals(RIDER_ID, order.getRiderId());                 // the order is theirs now
         assertEquals(OfferStatus.ACCEPTED, offer.getStatus());
+    }
+
+    @Test
+    void acceptingTellsTheCustomersLiveScreen() {
+        loggedInAs(RIDER_ID, "rider@x.com", Role.RIDER);
+        pendingOffer();
+
+        service.accept(RIDER_ID, OFFER_ID, "rider@x.com");
+
+        verify(trackingService).onOrderChanged(ORDER_ID);
+    }
+
+    @Test
+    void aRefusedAcceptTellsNobody() {
+        loggedInAs(RIDER_ID, "rider@x.com", Role.RIDER);
+        pendingOffer();
+        clockAt(noon.plusSeconds(31));
+
+        assertEquals(409, statusOf(() -> service.accept(RIDER_ID, OFFER_ID, "rider@x.com")));
+
+        verify(trackingService, never()).onOrderChanged(any());
     }
 
     @Test

@@ -1,6 +1,8 @@
 
 package com.tomato.live.order.enums;
 
+import java.util.List;
+
 public enum OrderStatus {
 
     PLACED,
@@ -9,6 +11,13 @@ public enum OrderStatus {
     PICKED_UP,
     DELIVERED,
     CANCELLED;
+
+    /**
+     * The statuses in which an order belongs to a rider who accepted it and has
+     * not delivered it yet. A rider's "load" (capacity) and live tracking both
+     * look at exactly these.
+     */
+    public static final List<OrderStatus> ASSIGNED_TO_RIDER = List.of(READY, PICKED_UP);
 
     public boolean canTransitionTo(OrderStatus nextStatus) {
 

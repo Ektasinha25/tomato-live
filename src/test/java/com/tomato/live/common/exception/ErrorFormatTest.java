@@ -76,6 +76,22 @@ class ErrorFormatTest {
     }
 
     @Test
+    void errorsAreAlwaysSentAsJsonEvenIfTheClientAsksForAnEventStream() {
+        var r = handler.handleResponseStatus(
+                new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"), request);
+
+        assertEquals(org.springframework.http.MediaType.APPLICATION_JSON, r.getHeaders().getContentType());
+    }
+
+    @Test
+    void aClientThatLeavesALiveStreamIsNotAnError() {
+        var r = handler.handleClientGone(
+                new org.springframework.web.context.request.async.AsyncRequestNotUsableException("gone"), request);
+
+        assertEquals(204, r.getStatusCode().value());     // no stack trace, no 500
+    }
+
+    @Test
     void aMissingQueryParameterIsA400InTheStandardShape() {
         var r = handler.handleMissingParameter(
                 new org.springframework.web.bind.MissingServletRequestParameterException("lat", "Double"), request);

@@ -4,12 +4,14 @@ package com.tomato.live.order.service;
 import com.tomato.live.auth.entity.User;
 import com.tomato.live.auth.enums.Role;
 import com.tomato.live.auth.repository.UserRepository;
+import com.tomato.live.common.transaction.AfterCommit;
 import com.tomato.live.dispatch.queue.DispatchQueue;
 import com.tomato.live.order.dto.CreateOrderRequest;
 import com.tomato.live.order.dto.OrderResponse;
 import com.tomato.live.order.entity.Order;
 import com.tomato.live.order.enums.OrderStatus;
 import com.tomato.live.order.repository.OrderRepository;
+import com.tomato.live.tracking.service.TrackingService;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,8 +19,6 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
@@ -29,15 +29,18 @@ public class OrderService {
     private final OrderRepository orderRepository;
     private final UserRepository userRepository;
     private final DispatchQueue dispatchQueue;
+    private final TrackingService trackingService;
 
     public OrderService(
             OrderRepository orderRepository,
             UserRepository userRepository,
-            DispatchQueue dispatchQueue) {
+            DispatchQueue dispatchQueue,
+            TrackingService trackingService) {
 
         this.orderRepository = orderRepository;
         this.userRepository = userRepository;
         this.dispatchQueue = dispatchQueue;
+        this.trackingService = trackingService;
     }
 
     // NOTE: there is deliberately NO @Transactional here.
@@ -180,37 +183,22 @@ public class OrderService {
         // 6. The food is ready: ask the dispatch worker to find a rider.
         //    We only drop the order id on a queue; the slow work (finding and
         //    asking riders) happens later in the background, never in this request.
+        //    Why AFTER the commit? If we queued it first, the worker could pick it up
+        //    before the READY status is saved and wrongly see an order that is "not ready yet".
         if (newStatus == OrderStatus.READY) {
-            enqueueForDispatchAfterCommit(order.getId());
+            AfterCommit.run(() -> enqueueQuietly(orderId));
         }
+
+        // 7. Tell anybody watching this order live (the customer's tracking stream).
+        AfterCommit.run(() -> trackingService.onOrderChanged(orderId));
 
         return mapToResponse(order);
     }
 
     /**
-     * Puts the order on the dispatch queue, but only AFTER the database
-     * transaction has committed. Why after? If we queued it first, the worker
-     * could pick it up before the READY status is saved and wrongly see an
-     * order that is "not ready yet".
-     *
      * If the queue (Redis) is down we only log it: the status change itself
-     * must not fail, and the worker's safety net finds READY orders anyway.
+     * must not fail, and the dispatch worker's safety net finds READY orders anyway.
      */
-    private void enqueueForDispatchAfterCommit(Long orderId) {
-
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(
-                    new TransactionSynchronization() {
-                        @Override
-                        public void afterCommit() {
-                            enqueueQuietly(orderId);
-                        }
-                    });
-        } else {
-            enqueueQuietly(orderId);      // no transaction running (e.g. in a unit test)
-        }
-    }
-
     private void enqueueQuietly(Long orderId) {
         try {
             dispatchQueue.enqueue(orderId);

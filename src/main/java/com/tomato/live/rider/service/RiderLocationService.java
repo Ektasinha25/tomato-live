@@ -6,6 +6,7 @@ import com.tomato.live.auth.repository.UserRepository;
 import com.tomato.live.rider.dto.LocationResponse;
 import com.tomato.live.rider.store.NearbyRider;
 import com.tomato.live.rider.store.RiderLocationStore;
+import com.tomato.live.tracking.service.TrackingService;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -30,10 +31,16 @@ public class RiderLocationService {
 
     private final UserRepository userRepository;
     private final RiderLocationStore store;
+    private final TrackingService trackingService;
 
-    public RiderLocationService(UserRepository userRepository, RiderLocationStore store) {
+    public RiderLocationService(
+            UserRepository userRepository,
+            RiderLocationStore store,
+            TrackingService trackingService) {
+
         this.userRepository = userRepository;
         this.store = store;
+        this.trackingService = trackingService;
     }
 
     // POST /api/riders/{id}/location
@@ -42,6 +49,9 @@ public class RiderLocationService {
         checkItIsTheRiderThemselves(riderId, actorEmail);
 
         Instant savedAt = store.save(riderId, lat, lng);
+
+        // Customers watching an order this rider carries get the new position (M5).
+        trackingService.onRiderMoved(riderId, lat, lng);
 
         // We just wrote it, so answer from what we know. (No extra Redis read.)
         return new LocationResponse(riderId, lat, lng, true, savedAt);

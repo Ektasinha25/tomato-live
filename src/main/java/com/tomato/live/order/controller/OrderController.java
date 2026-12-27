@@ -66,7 +66,7 @@ public class OrderController {
             description = "Lifecycle: PLACED -> ACCEPTED -> READY -> PICKED_UP -> DELIVERED. "
                     + "Cancel is allowed only from PLACED or ACCEPTED. "
                     + "ACCEPTED/READY: the owning restaurant. CANCELLED: the customer who placed "
-                    + "it or the owning restaurant. PICKED_UP/DELIVERED: admin only for now. "
+                    + "it or the owning restaurant. PICKED_UP/DELIVERED: the rider who accepted the order. "
                     + "Admins may make any change the lifecycle allows.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Status changed; returns the updated order"),

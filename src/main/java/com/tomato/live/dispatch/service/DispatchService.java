@@ -1,12 +1,12 @@
 package com.tomato.live.dispatch.service;
 
+import com.tomato.live.common.geo.GeoPoint;
 import com.tomato.live.dispatch.repository.DispatchOfferRepository;
 import com.tomato.live.dispatch.service.OfferService.Outcome;
 import com.tomato.live.order.entity.Order;
 import com.tomato.live.order.enums.OrderStatus;
 import com.tomato.live.order.repository.OrderRepository;
-import com.tomato.live.restaurant.entity.RestaurantProfile;
-import com.tomato.live.restaurant.repository.RestaurantProfileRepository;
+import com.tomato.live.restaurant.service.PickupPointService;
 import com.tomato.live.rider.store.NearbyRider;
 import com.tomato.live.rider.store.RiderLocationStore;
 
@@ -39,7 +39,7 @@ public class DispatchService {
     private static final int MAX_CANDIDATES = 30;
 
     private final OrderRepository orderRepository;
-    private final RestaurantProfileRepository restaurantProfileRepository;
+    private final PickupPointService pickupPointService;
     private final DispatchOfferRepository offerRepository;
     private final RiderLocationStore riderLocationStore;
     private final OfferService offerService;
@@ -47,14 +47,14 @@ public class DispatchService {
 
     public DispatchService(
             OrderRepository orderRepository,
-            RestaurantProfileRepository restaurantProfileRepository,
+            PickupPointService pickupPointService,
             DispatchOfferRepository offerRepository,
             RiderLocationStore riderLocationStore,
             OfferService offerService,
             @Value("${app.dispatch.radius-km:10}") double radiusKm) {
 
         this.orderRepository = orderRepository;
-        this.restaurantProfileRepository = restaurantProfileRepository;
+        this.pickupPointService = pickupPointService;
         this.offerRepository = offerRepository;
         this.riderLocationStore = riderLocationStore;
         this.offerService = offerService;
@@ -76,14 +76,14 @@ public class DispatchService {
             return false;
         }
 
-        double[] pickup = pickupPointOf(order);   // {lat, lng}
+        GeoPoint pickup = pickupPointService.pickupPointOf(order);
 
         // Riders who were already asked about this order and let it expire: skip them.
         Set<Long> alreadyAsked = new HashSet<>(offerRepository.findRiderIdsOfferedFor(orderId));
 
         // Online riders inside the radius, nearest first (this is the Redis GEO query from M3).
         List<NearbyRider> candidates =
-                riderLocationStore.findNearbyOnline(pickup[0], pickup[1], radiusKm, MAX_CANDIDATES);
+                riderLocationStore.findNearbyOnline(pickup.lat(), pickup.lng(), radiusKm, MAX_CANDIDATES);
 
         for (NearbyRider candidate : candidates) {
 
@@ -108,17 +108,5 @@ public class DispatchService {
 
         log.debug("Order {}: no rider available right now", orderId);
         return false;
-    }
-
-    /**
-     * Where should the rider go? To the restaurant. If we do not know where
-     * the restaurant is, the delivery address is the best guess we have.
-     */
-    private double[] pickupPointOf(Order order) {
-        return restaurantProfileRepository.findById(order.getRestaurantId())
-                .map(r -> new double[] { r.getLatitude(), r.getLongitude() })
-                .orElseGet(() -> new double[] {
-                        order.getDeliveryLatitude().doubleValue(),
-                        order.getDeliveryLongitude().doubleValue() });
     }
 }

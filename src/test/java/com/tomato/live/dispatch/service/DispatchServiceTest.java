@@ -18,6 +18,7 @@ import com.tomato.live.order.enums.OrderStatus;
 import com.tomato.live.order.repository.OrderRepository;
 import com.tomato.live.restaurant.entity.RestaurantProfile;
 import com.tomato.live.restaurant.repository.RestaurantProfileRepository;
+import com.tomato.live.restaurant.service.PickupPointService;
 import com.tomato.live.rider.store.NearbyRider;
 import com.tomato.live.rider.store.RiderLocationStore;
 
@@ -51,7 +52,8 @@ class DispatchServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new DispatchService(orderRepository, restaurantProfileRepository,
+        // the real PickupPointService on top of the fake repository
+        service = new DispatchService(orderRepository, new PickupPointService(restaurantProfileRepository),
                 offerRepository, riderLocationStore, offerService, 10.0);
 
         order = new Order(1L, 10L, new BigDecimal("19.0"), new BigDecimal("74.0"),

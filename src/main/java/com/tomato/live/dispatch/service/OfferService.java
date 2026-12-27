@@ -3,6 +3,7 @@ package com.tomato.live.dispatch.service;
 import com.tomato.live.auth.entity.User;
 import com.tomato.live.auth.enums.Role;
 import com.tomato.live.auth.repository.UserRepository;
+import com.tomato.live.common.transaction.AfterCommit;
 import com.tomato.live.dispatch.dto.AcceptOfferResponse;
 import com.tomato.live.dispatch.dto.OffersResponse;
 import com.tomato.live.dispatch.entity.DispatchOffer;
@@ -13,6 +14,7 @@ import com.tomato.live.order.enums.OrderStatus;
 import com.tomato.live.order.repository.OrderRepository;
 import com.tomato.live.rider.entity.RiderProfile;
 import com.tomato.live.rider.repository.RiderProfileRepository;
+import com.tomato.live.tracking.service.TrackingService;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -50,13 +52,13 @@ public class OfferService {
     }
 
     // A rider "carries" an order from the moment they accept it until it is delivered.
-    private static final List<OrderStatus> CARRYING =
-            List.of(OrderStatus.READY, OrderStatus.PICKED_UP);
+    private static final List<OrderStatus> CARRYING = OrderStatus.ASSIGNED_TO_RIDER;
 
     private final DispatchOfferRepository offerRepository;
     private final OrderRepository orderRepository;
     private final RiderProfileRepository riderProfileRepository;
     private final UserRepository userRepository;
+    private final TrackingService trackingService;
     private final Clock clock;
     private final long offerSeconds;
 
@@ -65,6 +67,7 @@ public class OfferService {
             OrderRepository orderRepository,
             RiderProfileRepository riderProfileRepository,
             UserRepository userRepository,
+            TrackingService trackingService,
             Clock clock,
             @Value("${app.dispatch.offer-seconds:30}") long offerSeconds) {
 
@@ -72,6 +75,7 @@ public class OfferService {
         this.orderRepository = orderRepository;
         this.riderProfileRepository = riderProfileRepository;
         this.userRepository = userRepository;
+        this.trackingService = trackingService;
         this.clock = clock;
         this.offerSeconds = offerSeconds;
     }
@@ -169,6 +173,10 @@ public class OfferService {
         // All checks passed. Both changes are saved together when the method ends.
         order.assignRider(riderId);
         offer.markAccepted();
+
+        // Tell the customer's live-tracking screen "a rider is on the way" (after the commit).
+        Long acceptedOrderId = order.getId();
+        AfterCommit.run(() -> trackingService.onOrderChanged(acceptedOrderId));
 
         return acceptedResponse(offer);
     }

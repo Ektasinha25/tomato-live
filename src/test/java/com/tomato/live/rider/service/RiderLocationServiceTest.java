@@ -17,6 +17,7 @@ import com.tomato.live.rider.dto.LocationResponse;
 import com.tomato.live.rider.store.NearbyRider;
 import com.tomato.live.rider.store.RiderLocation;
 import com.tomato.live.rider.store.RiderLocationStore;
+import com.tomato.live.tracking.service.TrackingService;
 
 import java.time.Instant;
 import java.util.List;
@@ -37,6 +38,7 @@ class RiderLocationServiceTest {
 
     @Mock UserRepository userRepository;
     @Mock RiderLocationStore store;
+    @Mock TrackingService trackingService;
     @InjectMocks RiderLocationService service;
 
     private void loggedInAs(String email, long id, Role role) {
@@ -66,6 +68,26 @@ class RiderLocationServiceTest {
         assertEquals(73.85, r.lng());
         assertTrue(r.online());
         assertEquals(now, r.lastSeen());
+    }
+
+    @Test
+    void aPingIsPassedOnToLiveTracking() {
+        loggedInAs("rider@x.test", 7, Role.RIDER);
+        when(store.save(7, 18.52, 73.85)).thenReturn(Instant.parse("2026-12-27T10:00:00Z"));
+
+        service.updateLocation(7L, "rider@x.test", 18.52, 73.85);
+
+        verify(trackingService).onRiderMoved(7, 18.52, 73.85);
+    }
+
+    @Test
+    void aRefusedPingIsNotPassedOnToLiveTracking() {
+        loggedInAs("rider@x.test", 7, Role.RIDER);
+
+        assertThrows(ResponseStatusException.class,
+                () -> service.updateLocation(8L, "rider@x.test", 18.52, 73.85));
+
+        verify(trackingService, never()).onRiderMoved(anyLong(), anyDouble(), anyDouble());
     }
 
     @Test
