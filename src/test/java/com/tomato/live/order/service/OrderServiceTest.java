@@ -20,6 +20,7 @@ import com.tomato.live.order.dto.OrderResponse;
 import com.tomato.live.order.entity.Order;
 import com.tomato.live.order.enums.OrderStatus;
 import com.tomato.live.order.repository.OrderRepository;
+import com.tomato.live.payment.service.PaymentPolicy;
 import com.tomato.live.tracking.service.TrackingService;
 
 import java.math.BigDecimal;
@@ -53,6 +54,7 @@ class OrderServiceTest {
     @Mock UserRepository userRepository;
     @Mock DispatchQueue dispatchQueue;
     @Mock TrackingService trackingService;
+    @Mock PaymentPolicy paymentPolicy;   // returns false unless a test says otherwise
     @InjectMocks OrderService orderService;
 
     private static final long ORDER_ID = 500L;
@@ -366,5 +368,73 @@ class OrderServiceTest {
 
         assertEquals(403, statusOf(() ->
                 orderService.createOrder("rest@x.com", "key-1", newOrderRequest())));
+    }
+
+    // ================= PAYMENT RULE (M6): accept only after payment =================
+
+    @Test
+    void unpaidOrderCannotBeAcceptedWhenPaymentIsRequired() {
+        user(10, "rest@x.com", Role.RESTAURANT);
+        orderInStatus(OrderStatus.PLACED);
+        when(paymentPolicy.mustBePaidBeforeAccept()).thenReturn(true);
+
+        assertEquals(409, statusOf(() ->
+                orderService.updateStatus(ORDER_ID, "rest@x.com", OrderStatus.ACCEPTED)));
+    }
+
+    @Test
+    void adminCannotSkipPaymentEither() {
+        user(99, "admin@x.com", Role.ADMIN);
+        orderInStatus(OrderStatus.PLACED);
+        when(paymentPolicy.mustBePaidBeforeAccept()).thenReturn(true);
+
+        assertEquals(409, statusOf(() ->
+                orderService.updateStatus(ORDER_ID, "admin@x.com", OrderStatus.ACCEPTED)));
+    }
+
+    @Test
+    void paidOrderCanBeAccepted() {
+        user(10, "rest@x.com", Role.RESTAURANT);
+        Order order = orderInStatus(OrderStatus.PLACED);
+        order.markPaid(new BigDecimal("250.00"), java.time.Instant.parse("2026-12-27T10:00:00Z"));
+        when(paymentPolicy.mustBePaidBeforeAccept()).thenReturn(true);
+
+        OrderResponse r = orderService.updateStatus(ORDER_ID, "rest@x.com", OrderStatus.ACCEPTED);
+
+        assertEquals(OrderStatus.ACCEPTED, r.status());
+        assertEquals(true, r.paid());
+    }
+
+    @Test
+    void paymentRuleCanBeSwitchedOff() {
+        user(10, "rest@x.com", Role.RESTAURANT);
+        orderInStatus(OrderStatus.PLACED);
+        when(paymentPolicy.mustBePaidBeforeAccept()).thenReturn(false);
+
+        OrderResponse r = orderService.updateStatus(ORDER_ID, "rest@x.com", OrderStatus.ACCEPTED);
+
+        assertEquals(OrderStatus.ACCEPTED, r.status());
+        assertEquals(false, r.paid());
+    }
+
+    @Test
+    void unpaidOrderCanStillBeCancelled() {
+        user(1, "cust@x.com", Role.CUSTOMER);
+        orderInStatus(OrderStatus.PLACED);
+        lenient().when(paymentPolicy.mustBePaidBeforeAccept()).thenReturn(true);
+
+        OrderResponse r = orderService.updateStatus(ORDER_ID, "cust@x.com", OrderStatus.CANCELLED);
+
+        assertEquals(OrderStatus.CANCELLED, r.status());
+    }
+
+    @Test
+    void wrongRestaurantGets403BeforeThePaymentCheck() {
+        user(11, "other@x.com", Role.RESTAURANT);
+        orderInStatus(OrderStatus.PLACED);
+        lenient().when(paymentPolicy.mustBePaidBeforeAccept()).thenReturn(true);
+
+        assertEquals(403, statusOf(() ->
+                orderService.updateStatus(ORDER_ID, "other@x.com", OrderStatus.ACCEPTED)));
     }
 }

@@ -6,6 +6,7 @@ import com.tomato.live.order.enums.OrderStatus;
 import jakarta.persistence.*;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
 
 @Entity
@@ -53,6 +54,14 @@ public class Order {
     // (Set by dispatch only - see OfferService.accept.)
     @Column(name = "rider_id")
     private Long riderId;
+
+    // Payment (M6). Both stay NULL until a verified "payment succeeded" webhook arrives.
+    // They are nullable on purpose: old rows in the table have no value for them.
+    @Column(name = "paid_at")
+    private Instant paidAt;
+
+    @Column(name = "paid_amount", precision = 10, scale = 2)
+    private BigDecimal paidAmount;
 
     protected Order() {
         // Required by JPA
@@ -118,6 +127,23 @@ public class Order {
 
     public Long getRiderId() {
         return riderId;
+    }
+
+    public Instant getPaidAt() {
+        return paidAt;
+    }
+
+    public BigDecimal getPaidAmount() {
+        return paidAmount;
+    }
+
+    public boolean isPaid() {
+        return paidAt != null;
+    }
+
+    public void markPaid(BigDecimal amount, Instant when) {
+        this.paidAmount = amount;
+        this.paidAt = when;
     }
 
     public void updateStatus(OrderStatus status) {

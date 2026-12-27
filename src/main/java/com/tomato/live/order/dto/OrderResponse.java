@@ -13,6 +13,7 @@ public record OrderResponse(
         BigDecimal total,
         OrderStatus status,
         LocalDateTime createdAt,
-        Long riderId          // null until a rider has accepted the order
+        Long riderId,         // null until a rider has accepted the order
+        boolean paid          // true once the payment webhook has confirmed the payment
 
 ) {}

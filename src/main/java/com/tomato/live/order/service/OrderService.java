@@ -11,6 +11,7 @@ import com.tomato.live.order.dto.OrderResponse;
 import com.tomato.live.order.entity.Order;
 import com.tomato.live.order.enums.OrderStatus;
 import com.tomato.live.order.repository.OrderRepository;
+import com.tomato.live.payment.service.PaymentPolicy;
 import com.tomato.live.tracking.service.TrackingService;
 
 import org.slf4j.Logger;
@@ -30,17 +31,20 @@ public class OrderService {
     private final UserRepository userRepository;
     private final DispatchQueue dispatchQueue;
     private final TrackingService trackingService;
+    private final PaymentPolicy paymentPolicy;
 
     public OrderService(
             OrderRepository orderRepository,
             UserRepository userRepository,
             DispatchQueue dispatchQueue,
-            TrackingService trackingService) {
+            TrackingService trackingService,
+            PaymentPolicy paymentPolicy) {
 
         this.orderRepository = orderRepository;
         this.userRepository = userRepository;
         this.dispatchQueue = dispatchQueue;
         this.trackingService = trackingService;
+        this.paymentPolicy = paymentPolicy;
     }
 
     // NOTE: there is deliberately NO @Transactional here.
@@ -175,6 +179,18 @@ public class OrderService {
             );
         }
 
+        // 4b. Payment rule (M6): an order can only be ACCEPTED after the payment provider
+        //     has confirmed the payment (the signed webhook sets paid_at). This applies to
+        //     everybody, admin included, so nobody can skip the payment.  (409 if unpaid)
+        if (newStatus == OrderStatus.ACCEPTED
+                && paymentPolicy.mustBePaidBeforeAccept()
+                && !order.isPaid()) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Order has not been paid yet - it can only be accepted after payment succeeds"
+            );
+        }
+
         // 5. Apply the change. No save() needed: the order is "managed" by
         //    JPA inside this transaction, so the change is written to the
         //    database automatically when the method finishes (dirty checking).
@@ -262,7 +278,8 @@ public class OrderService {
                 order.getTotal(),
                 order.getStatus(),
                 order.getCreatedAt(),
-                order.getRiderId()
+                order.getRiderId(),
+                order.isPaid()
         );
     }
 
