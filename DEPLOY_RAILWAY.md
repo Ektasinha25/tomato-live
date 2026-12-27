@@ -1,77 +1,24 @@
-# Deploying Tomato Live on Railway (signup to live URL)
+# Deploying Tomato Live on Railway: remaining steps
 
-This guide takes you from zero to a public URL for the Spring Boot app, with Postgres and Redis.
+**Already done:** the `Dockerfile` and `.dockerignore` are in the repo, and everything is pushed to
+`https://github.com/Ektasinha25/tomato-live` (branch `main`).
+
+**What is left:** sign up on Railway, create the three services, set the variables and verify.
 Railway's screens change now and then, so button names may differ a little. The steps stay the same.
 
-**What you will end up with:** three Railway services in one project.
+You will end up with three services in one Railway project:
 
 | Service | What it is | Created by |
 |---|---|---|
-| `tomato-live` | the Spring Boot app (Java 21) | your GitHub repo and a Dockerfile |
+| `tomato-live` | the Spring Boot app (Java 21) | your GitHub repo and the Dockerfile |
 | `Postgres` | the database | Railway template |
 | `Redis` | cache, rider locations and queues | Railway template |
 
----
-
-## Step 0. Before you start (checklist)
-
-- [ ] A GitHub account. Your repo is `https://github.com/Ektasinha25/tomato-live`.
-- [ ] A credit or debit card, for the paid plan (see Step 2).
-- [ ] The app runs locally, so you know the code works.
+You need a credit or debit card for the paid plan (Step 1).
 
 ---
 
-## Step 1. Add a Dockerfile and push everything to GitHub
-
-### 1a. Create a file named `Dockerfile` (no extension) in the project root
-
-The root is the folder that contains `pom.xml`.
-
-```dockerfile
-# ---- build stage: compile the jar ----
-FROM eclipse-temurin:21-jdk AS build
-WORKDIR /app
-COPY .mvn .mvn
-COPY mvnw pom.xml ./
-RUN chmod +x mvnw && ./mvnw -q dependency:go-offline
-COPY src src
-RUN ./mvnw -q package -DskipTests
-
-# ---- run stage: small image that only runs the jar ----
-FROM eclipse-temurin:21-jre
-WORKDIR /app
-COPY --from=build /app/target/*.jar app.jar
-EXPOSE 8080
-ENTRYPOINT ["java", "-jar", "app.jar"]
-```
-
-### 1b. (Optional) Create a file named `.dockerignore` next to it
-
-This keeps the build small.
-
-```
-target
-.git
-.claude
-postman
-.postman
-```
-
-### 1c. Commit and push
-
-Your git status showed several uncommitted and untracked files, including `payment/`, `MockPaymentController.java` and the `application.properties` changes.
-**If they are not pushed, Railway builds old code.** Commit all of it:
-
-```powershell
-git add -A
-git status          # read the list; make sure no .env or secret file is in it
-git commit -m "Add payments, Dockerfile and Railway deployment guide"
-git push origin main
-```
-
----
-
-## Step 2. Sign up and choose a plan
+## Step 1. Sign up and choose a plan
 
 1. Go to **https://railway.com** and click **Login** or **Start a New Project**.
 2. Choose **Login with GitHub** and authorize Railway.
@@ -81,18 +28,18 @@ git push origin main
 
 ---
 
-## Step 3. Create the project and deploy the app from GitHub
+## Step 2. Create the project and deploy the app from GitHub
 
 1. On the dashboard, click **New Project**.
 2. Choose **Deploy from GitHub repo**.
 3. If your repo isn't listed, click **Configure GitHub App**. Give Railway access to the `tomato-live` repository, then come back.
 4. Select **tomato-live**. Railway finds the `Dockerfile` and starts a build.
 
-**The first deploy will crash or fail its health check, because there is no database yet. That is expected.** Continue to Step 4.
+**The first deploy will crash or fail its health check, because there is no database yet. That is expected.** Continue to Step 3.
 
 ---
 
-## Step 4. Add Postgres and Redis
+## Step 3. Add Postgres and Redis
 
 Inside the same project:
 
@@ -100,16 +47,16 @@ Inside the same project:
 2. Click **+ New** → **Database** → **Add Redis**.
 
 You should now see three boxes on the project canvas: your app, `Postgres` and `Redis`.
-Leave the service names as `Postgres` and `Redis`. Step 5 refers to them by those names.
+Leave the service names as `Postgres` and `Redis`. Step 4 refers to them by those names.
 
 ---
 
-## Step 5. Set the app's environment variables
+## Step 4. Set the app's environment variables
 
 1. Click the **tomato-live** service → **Variables** tab.
 2. Add each variable below. Use **New Variable**, or **Raw Editor** to paste them all at once.
 
-### 5a. Generate a JWT secret first
+### 4a. Generate a JWT secret first
 
 Your `JwtService` decodes the secret as **Base64**, so a plain sentence will not work. In PowerShell:
 
@@ -119,7 +66,7 @@ $b = New-Object byte[] 48; [Security.Cryptography.RandomNumberGenerator]::Create
 
 Copy the output. It is a long string ending in `=` or letters.
 
-### 5b. Variables to add
+### 4b. Variables to add
 
 | Variable | Value |
 |---|---|
@@ -130,7 +77,7 @@ Copy the output. It is a long string ending in `=` or letters.
 | `SPRING_DATA_REDIS_HOST` | `${{Redis.REDISHOST}}` |
 | `SPRING_DATA_REDIS_PORT` | `${{Redis.REDISPORT}}` |
 | `SPRING_DATA_REDIS_PASSWORD` | `${{Redis.REDISPASSWORD}}` |
-| `JWT_SECRET` | the Base64 string from 5a |
+| `JWT_SECRET` | the Base64 string from 4a |
 | `EVAL_ENABLED` | `true` |
 | `JAVA_TOOL_OPTIONS` | `-XX:MaxRAMPercentage=75` |
 
@@ -146,7 +93,7 @@ Notes:
 
 ---
 
-## Step 6. Configure the service settings
+## Step 5. Configure the service settings
 
 Click the **tomato-live** service → **Settings** tab:
 
@@ -157,7 +104,7 @@ Click the **tomato-live** service → **Settings** tab:
 
 ---
 
-## Step 7. Watch the deployment
+## Step 6. Watch the deployment
 
 1. Open the service → **Deployments** tab → click the latest deployment.
 2. **Build Logs** should end with the Maven build finishing and the image being pushed.
@@ -166,7 +113,7 @@ Click the **tomato-live** service → **Settings** tab:
 
 ---
 
-## Step 8. Verify it works (the last step)
+## Step 7. Verify it works (the last step)
 
 Replace `YOUR-URL` with your Railway domain.
 
@@ -192,7 +139,7 @@ Submit this URL as your **live deployment link**.
 
 ---
 
-## Step 9. Keep it alive until 31 Jan
+## Step 8. Keep it alive until 31 Jan
 
 - Keep the Hobby plan active and the card valid.
 - Don't delete the project or any of the three services.
@@ -205,26 +152,24 @@ Submit this URL as your **live deployment link**.
 
 | Symptom | Likely cause and fix |
 |---|---|
-| Build fails with `mvnw: not found` or `permission denied` | The Dockerfile's `chmod +x mvnw` line is missing, or `.mvn` / `mvnw` weren't pushed. Run `git ls-files mvnw .mvn`. |
-| Build fails with `release version 21 not supported` | The Docker image isn't Java 21. Check the first `FROM` line. |
-| Deploy logs: `Connection refused` or `UnknownHostException` for Postgres | `SPRING_DATASOURCE_URL` is wrong, or the service isn't named `Postgres`. Re-check the reference variables in Step 5. |
+| Build fails with `mvnw: not found` or `permission denied` | `mvnw` or `.mvn` isn't in the repo. Run `git ls-files mvnw .mvn`. |
+| Deploy logs: `Connection refused` or `UnknownHostException` for Postgres | `SPRING_DATASOURCE_URL` is wrong, or the service isn't named `Postgres`. Re-check the reference variables in Step 4. |
 | Deploy logs: `password authentication failed` | `SPRING_DATASOURCE_PASSWORD` is missing or typed wrongly. Use the reference variable. |
 | Deploy logs: `NOAUTH Authentication required` | `SPRING_DATA_REDIS_PASSWORD` is not set. |
-| Deploy logs: `Illegal base64 character` or `WeakKeyException` | `JWT_SECRET` is not valid Base64, or is too short. Regenerate it with Step 5a. |
+| Deploy logs: `Illegal base64 character` or `WeakKeyException` | `JWT_SECRET` is not valid Base64, or is too short. Regenerate it with Step 4a. |
 | Domain opens but shows "Application failed to respond" (502) | `PORT` doesn't match the app port. Set `PORT=8080`, and set the domain's target port to 8080. |
 | Deploy killed or out-of-memory | Keep `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75`. If it keeps happening, raise the service's memory limit. |
 | `/api/eval/actors` returns 404 | `EVAL_ENABLED=true` isn't set on the app service, or you haven't redeployed since adding it. |
-| Services stopped by themselves | The trial credit ran out. Upgrade to Hobby (Step 2). |
+| Services stopped by themselves | The trial credit ran out. Upgrade to Hobby (Step 1). |
 | Old behaviour after you changed code | You didn't push to GitHub, or you pushed a different branch. Railway deploys the branch set in Settings → Source. |
 
 ---
 
 ## Quick summary
 
-1. Add `Dockerfile` → commit → push to GitHub.
-2. Sign up on Railway with GitHub → upgrade to Hobby → set a usage limit.
-3. New Project → Deploy from GitHub repo.
-4. Add PostgreSQL and Redis to the same project.
-5. Set variables on the app (database, Redis, `JWT_SECRET`, `EVAL_ENABLED`, `PORT`).
-6. Generate a domain, set the health check path, keep sleeping OFF.
-7. Check `/actuator/health`, `/docs`, `/api/eval/actors`, then run Postman against the live URL.
+1. Sign up on Railway with GitHub → upgrade to Hobby → set a usage limit.
+2. New Project → Deploy from GitHub repo.
+3. Add PostgreSQL and Redis to the same project.
+4. Set variables on the app (database, Redis, `JWT_SECRET`, `EVAL_ENABLED`, `PORT`).
+5. Generate a domain, set the health check path, keep sleeping OFF.
+6. Check `/actuator/health`, `/docs`, `/api/eval/actors`, then run Postman against the live URL.
