@@ -49,6 +49,11 @@ public class Order {
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
+    // The rider who accepted this order. NULL until a rider says yes.
+    // (Set by dispatch only - see OfferService.accept.)
+    @Column(name = "rider_id")
+    private Long riderId;
+
     protected Order() {
         // Required by JPA
     }
@@ -111,7 +116,15 @@ public class Order {
         return createdAt;
     }
 
+    public Long getRiderId() {
+        return riderId;
+    }
+
     public void updateStatus(OrderStatus status) {
         this.status = status;
+    }
+
+    public void assignRider(Long riderId) {
+        this.riderId = riderId;
     }
 }

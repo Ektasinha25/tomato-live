@@ -4,30 +4,40 @@ package com.tomato.live.order.service;
 import com.tomato.live.auth.entity.User;
 import com.tomato.live.auth.enums.Role;
 import com.tomato.live.auth.repository.UserRepository;
+import com.tomato.live.dispatch.queue.DispatchQueue;
 import com.tomato.live.order.dto.CreateOrderRequest;
 import com.tomato.live.order.dto.OrderResponse;
 import com.tomato.live.order.entity.Order;
 import com.tomato.live.order.enums.OrderStatus;
 import com.tomato.live.order.repository.OrderRepository;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class OrderService {
 
+    private static final Logger log = LoggerFactory.getLogger(OrderService.class);
+
     private final OrderRepository orderRepository;
     private final UserRepository userRepository;
+    private final DispatchQueue dispatchQueue;
 
     public OrderService(
             OrderRepository orderRepository,
-            UserRepository userRepository) {
+            UserRepository userRepository,
+            DispatchQueue dispatchQueue) {
 
         this.orderRepository = orderRepository;
         this.userRepository = userRepository;
+        this.dispatchQueue = dispatchQueue;
     }
 
     // NOTE: there is deliberately NO @Transactional here.
@@ -167,10 +177,47 @@ public class OrderService {
         //    database automatically when the method finishes (dirty checking).
         order.updateStatus(newStatus);
 
-        // TODO (dispatch milestone): when newStatus == READY, put the order
-        // on the dispatch queue here - AFTER the transaction commits.
+        // 6. The food is ready: ask the dispatch worker to find a rider.
+        //    We only drop the order id on a queue; the slow work (finding and
+        //    asking riders) happens later in the background, never in this request.
+        if (newStatus == OrderStatus.READY) {
+            enqueueForDispatchAfterCommit(order.getId());
+        }
 
         return mapToResponse(order);
+    }
+
+    /**
+     * Puts the order on the dispatch queue, but only AFTER the database
+     * transaction has committed. Why after? If we queued it first, the worker
+     * could pick it up before the READY status is saved and wrongly see an
+     * order that is "not ready yet".
+     *
+     * If the queue (Redis) is down we only log it: the status change itself
+     * must not fail, and the worker's safety net finds READY orders anyway.
+     */
+    private void enqueueForDispatchAfterCommit(Long orderId) {
+
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(
+                    new TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            enqueueQuietly(orderId);
+                        }
+                    });
+        } else {
+            enqueueQuietly(orderId);      // no transaction running (e.g. in a unit test)
+        }
+    }
+
+    private void enqueueQuietly(Long orderId) {
+        try {
+            dispatchQueue.enqueue(orderId);
+        } catch (RuntimeException e) {
+            log.warn("Could not queue order {} for dispatch (the worker will find it): {}",
+                    orderId, e.toString());
+        }
     }
 
     /**
@@ -179,9 +226,8 @@ public class OrderService {
      *
      *   ACCEPTED, READY  -> the restaurant that owns this order
      *   CANCELLED        -> the customer who placed it, or the owning restaurant
-     *   PICKED_UP,       -> only the assigned rider. Riders cannot be assigned
-     *   DELIVERED           yet (dispatch is a later milestone), so for now
-     *                       only an ADMIN may do these.
+     *   PICKED_UP,       -> only the rider who accepted this order (set by dispatch)
+     *   DELIVERED
      *   ADMIN            -> may make any change that is valid in the lifecycle
      */
     private void checkActorMayChangeStatus(
@@ -201,10 +247,14 @@ public class OrderService {
                 actor.getRoles().contains(Role.CUSTOMER)
                 && actor.getId().equals(order.getCustomerId());
 
+        boolean isAssignedRider =
+                actor.getRoles().contains(Role.RIDER)
+                && actor.getId().equals(order.getRiderId());   // false while riderId is null
+
         boolean allowed = switch (newStatus) {
             case ACCEPTED, READY   -> isOwningRestaurant;
             case CANCELLED         -> isOrderCustomer || isOwningRestaurant;
-            case PICKED_UP, DELIVERED -> false;   // rider assignment comes later
+            case PICKED_UP, DELIVERED -> isAssignedRider;
             case PLACED            -> false;      // an order can never go back
         };
 
@@ -223,7 +273,8 @@ public class OrderService {
                 order.getRestaurantId(),
                 order.getTotal(),
                 order.getStatus(),
-                order.getCreatedAt()
+                order.getCreatedAt(),
+                order.getRiderId()
         );
     }
 

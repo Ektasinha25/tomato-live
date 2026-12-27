@@ -12,6 +12,7 @@ public record OrderResponse(
         Long restaurantId,
         BigDecimal total,
         OrderStatus status,
-        LocalDateTime createdAt
+        LocalDateTime createdAt,
+        Long riderId          // null until a rider has accepted the order
 
 ) {}

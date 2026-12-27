@@ -15,6 +15,7 @@ import com.tomato.live.auth.repository.UserRepository;
 import com.tomato.live.auth.security.JwtService;
 import com.tomato.live.eval.dto.EvalActorsRequest;
 import com.tomato.live.eval.dto.EvalActorsResponse;
+import com.tomato.live.restaurant.repository.RestaurantProfileRepository;
 import com.tomato.live.rider.entity.RiderProfile;
 import com.tomato.live.rider.repository.RiderProfileRepository;
 import com.tomato.live.rider.store.RiderLocationStore;
@@ -39,6 +40,7 @@ class EvalActorServiceTest {
 
     @Mock UserRepository userRepository;
     @Mock RiderProfileRepository riderProfileRepository;
+    @Mock RestaurantProfileRepository restaurantProfileRepository;
     @Mock PasswordEncoder passwordEncoder;
     @Mock JwtService jwtService;
     @Mock RiderLocationStore riderLocationStore;

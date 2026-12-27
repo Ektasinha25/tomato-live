@@ -3,8 +3,10 @@ package com.tomato.live.order.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -12,6 +14,7 @@ import static org.mockito.Mockito.when;
 import com.tomato.live.auth.entity.User;
 import com.tomato.live.auth.enums.Role;
 import com.tomato.live.auth.repository.UserRepository;
+import com.tomato.live.dispatch.queue.DispatchQueue;
 import com.tomato.live.order.dto.CreateOrderRequest;
 import com.tomato.live.order.dto.OrderResponse;
 import com.tomato.live.order.entity.Order;
@@ -28,6 +31,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
@@ -46,6 +50,7 @@ class OrderServiceTest {
 
     @Mock OrderRepository orderRepository;
     @Mock UserRepository userRepository;
+    @Mock DispatchQueue dispatchQueue;
     @InjectMocks OrderService orderService;
 
     private static final long ORDER_ID = 500L;
@@ -65,6 +70,7 @@ class OrderServiceTest {
         Order order = new Order(1L, 10L,
                 new BigDecimal("18.52"), new BigDecimal("73.85"),
                 new BigDecimal("250.00"), "key-1");
+        ReflectionTestUtils.setField(order, "id", ORDER_ID);   // the database would have given it an id
         if (status != OrderStatus.PLACED) {
             order.updateStatus(status);   // test shortcut: jump straight to it
         }
@@ -171,12 +177,68 @@ class OrderServiceTest {
     }
 
     @Test
-    void riderCannotPickUpUntilDispatchExists() {
+    void riderWhoDidNotAcceptTheOrderCannotPickItUp() {
         user(20, "rider@x.com", Role.RIDER);
-        orderInStatus(OrderStatus.READY);
+        orderInStatus(OrderStatus.READY);          // nobody has accepted it yet
 
         assertEquals(403, statusOf(() ->
                 orderService.updateStatus(ORDER_ID, "rider@x.com", OrderStatus.PICKED_UP)));
+    }
+
+    @Test
+    void aDifferentRiderCannotPickItUp() {
+        user(21, "other-rider@x.com", Role.RIDER);
+        orderInStatus(OrderStatus.READY).assignRider(20L);   // rider 20 owns it
+
+        assertEquals(403, statusOf(() ->
+                orderService.updateStatus(ORDER_ID, "other-rider@x.com", OrderStatus.PICKED_UP)));
+    }
+
+    // ======== DISPATCH: the rider who accepted drives the order ========
+
+    @Test
+    void theAssignedRiderCanPickUpAndDeliver() {
+        user(20, "rider@x.com", Role.RIDER);
+        Order order = orderInStatus(OrderStatus.READY);
+        order.assignRider(20L);
+
+        OrderResponse picked = orderService.updateStatus(ORDER_ID, "rider@x.com", OrderStatus.PICKED_UP);
+        assertEquals(OrderStatus.PICKED_UP, picked.status());
+        assertEquals(20L, picked.riderId());
+
+        OrderResponse delivered = orderService.updateStatus(ORDER_ID, "rider@x.com", OrderStatus.DELIVERED);
+        assertEquals(OrderStatus.DELIVERED, delivered.status());
+    }
+
+    @Test
+    void markingAnOrderReadyPutsItOnTheDispatchQueue() {
+        user(10, "rest@x.com", Role.RESTAURANT);
+        orderInStatus(OrderStatus.ACCEPTED);
+
+        orderService.updateStatus(ORDER_ID, "rest@x.com", OrderStatus.READY);
+
+        verify(dispatchQueue).enqueue(ORDER_ID);
+    }
+
+    @Test
+    void otherStatusChangesDoNotTouchTheQueue() {
+        user(10, "rest@x.com", Role.RESTAURANT);
+        orderInStatus(OrderStatus.PLACED);
+
+        orderService.updateStatus(ORDER_ID, "rest@x.com", OrderStatus.ACCEPTED);
+
+        verify(dispatchQueue, never()).enqueue(anyLong());
+    }
+
+    @Test
+    void ifTheQueueIsDownTheStatusChangeStillSucceeds() {
+        user(10, "rest@x.com", Role.RESTAURANT);
+        orderInStatus(OrderStatus.ACCEPTED);
+        doThrow(new RuntimeException("redis down")).when(dispatchQueue).enqueue(anyLong());
+
+        OrderResponse r = orderService.updateStatus(ORDER_ID, "rest@x.com", OrderStatus.READY);
+
+        assertEquals(OrderStatus.READY, r.status());   // the worker's safety net will find it
     }
 
     // ======== STATUS CHANGES: lifecycle violations -> 409 ========

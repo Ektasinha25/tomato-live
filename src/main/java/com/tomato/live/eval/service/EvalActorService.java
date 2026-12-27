@@ -7,6 +7,8 @@ import com.tomato.live.auth.security.JwtService;
 import com.tomato.live.eval.dto.EvalActorsRequest;
 import com.tomato.live.eval.dto.EvalActorsResponse;
 import com.tomato.live.eval.dto.EvalActorsResponse.Actor;
+import com.tomato.live.restaurant.entity.RestaurantProfile;
+import com.tomato.live.restaurant.repository.RestaurantProfileRepository;
 import com.tomato.live.rider.entity.RiderProfile;
 import com.tomato.live.rider.repository.RiderProfileRepository;
 import com.tomato.live.rider.store.RiderLocationStore;
@@ -38,6 +40,7 @@ public class EvalActorService {
 
     private final UserRepository userRepository;
     private final RiderProfileRepository riderProfileRepository;
+    private final RestaurantProfileRepository restaurantProfileRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final RiderLocationStore riderLocationStore;
@@ -45,12 +48,14 @@ public class EvalActorService {
     public EvalActorService(
             UserRepository userRepository,
             RiderProfileRepository riderProfileRepository,
+            RestaurantProfileRepository restaurantProfileRepository,
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
             RiderLocationStore riderLocationStore) {
 
         this.userRepository = userRepository;
         this.riderProfileRepository = riderProfileRepository;
+        this.restaurantProfileRepository = restaurantProfileRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.riderLocationStore = riderLocationStore;
@@ -81,9 +86,17 @@ public class EvalActorService {
             riders.add(rider);
         }
 
+        // Restaurants are placed on the map at the "near" point: dispatch looks for
+        // riders around the restaurant.
+        List<Actor> restaurants = createMany(
+                "restaurant", count(request.restaurants()), Role.RESTAURANT, batch, sharedPasswordHash);
+        for (Actor restaurant : restaurants) {
+            placeRestaurantNear(request.near(), restaurant.id());
+        }
+
         return new EvalActorsResponse(
                 riders,
-                createMany("restaurant", count(request.restaurants()), Role.RESTAURANT, batch, sharedPasswordHash),
+                restaurants,
                 createMany("customer", count(request.customers()), Role.CUSTOMER, batch, sharedPasswordHash),
                 createMany("admin", count(request.admins()), Role.ADMIN, batch, sharedPasswordHash)
         );
@@ -125,6 +138,16 @@ public class EvalActorService {
         double lat = clamp(near.lat() + ThreadLocalRandom.current().nextDouble(-0.003, 0.003), -90, 90);
         double lng = clamp(near.lng() + ThreadLocalRandom.current().nextDouble(-0.003, 0.003), -180, 180);
         riderLocationStore.save(riderId, lat, lng);
+    }
+
+    /** A restaurant stands at the "near" point, give or take about 100 m. */
+    private void placeRestaurantNear(EvalActorsRequest.Near near, Long restaurantId) {
+        if (near == null) {
+            return;
+        }
+        double lat = clamp(near.lat() + ThreadLocalRandom.current().nextDouble(-0.001, 0.001), -90, 90);
+        double lng = clamp(near.lng() + ThreadLocalRandom.current().nextDouble(-0.001, 0.001), -180, 180);
+        restaurantProfileRepository.save(new RestaurantProfile(restaurantId, lat, lng));
     }
 
     private double clamp(double value, double min, double max) {
