@@ -76,6 +76,16 @@ class ErrorFormatTest {
     }
 
     @Test
+    void aMissingQueryParameterIsA400InTheStandardShape() {
+        var r = handler.handleMissingParameter(
+                new org.springframework.web.bind.MissingServletRequestParameterException("lat", "Double"), request);
+
+        assertEquals(400, r.getStatusCode().value());
+        assertStandardShape(body(r), 400, "Bad Request");
+        assertTrue(body(r).get("message").asString().contains("lat"));
+    }
+
+    @Test
     void anUnexpectedExceptionBecomesAGeneric500WithoutLeakingDetails() {
         var r = handler.handleUnexpected(
                 new IllegalStateException("secret internal detail: password=hunter2"), request);

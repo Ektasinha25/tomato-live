@@ -14,6 +14,7 @@ import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -85,6 +86,15 @@ public class GlobalExceptionHandler {
 
         return build(HttpStatus.BAD_REQUEST,
                 "Required header is missing: " + ex.getHeaderName(), request);
+    }
+
+    // a required ?query=parameter is missing (e.g. /nearby without lat)
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<ApiError> handleMissingParameter(
+            MissingServletRequestParameterException ex, HttpServletRequest request) {
+
+        return build(HttpStatus.BAD_REQUEST,
+                "Required parameter is missing: " + ex.getParameterName(), request);
     }
 
     // broken JSON, empty body, or a value that is not allowed (e.g. status "FLYING")

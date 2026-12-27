@@ -51,6 +51,7 @@ public class SecurityConfig {
                     .requestMatchers(HttpMethod.POST, "/api/orders/*/status")
                             .hasAnyRole("CUSTOMER", "RESTAURANT", "RIDER", "ADMIN")
                     .requestMatchers("/api/riders/**").hasRole("RIDER")
+                    .requestMatchers("/api/admin/**").hasRole("ADMIN")
                     .anyRequest().authenticated())
 
             // Both answers use our standard JSON error format:

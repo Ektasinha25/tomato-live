@@ -9,6 +9,7 @@ import com.tomato.live.eval.dto.EvalActorsResponse;
 import com.tomato.live.eval.dto.EvalActorsResponse.Actor;
 import com.tomato.live.rider.entity.RiderProfile;
 import com.tomato.live.rider.repository.RiderProfileRepository;
+import com.tomato.live.rider.store.RiderLocationStore;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -19,6 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Creates throw-away test users (restaurants, riders, customers, admins)
@@ -38,17 +40,20 @@ public class EvalActorService {
     private final RiderProfileRepository riderProfileRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final RiderLocationStore riderLocationStore;
 
     public EvalActorService(
             UserRepository userRepository,
             RiderProfileRepository riderProfileRepository,
             PasswordEncoder passwordEncoder,
-            JwtService jwtService) {
+            JwtService jwtService,
+            RiderLocationStore riderLocationStore) {
 
         this.userRepository = userRepository;
         this.riderProfileRepository = riderProfileRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.riderLocationStore = riderLocationStore;
     }
 
     // One transaction: either ALL requested users are created, or none.
@@ -72,6 +77,7 @@ public class EvalActorService {
             Actor rider = createUser("rider", i, Role.RIDER, batch, sharedPasswordHash, riderCapacity);
             // Rider profile: same id as the user; holds the capacity.
             riderProfileRepository.save(new RiderProfile(rider.id(), riderCapacity));
+            placeRiderNear(request.near(), rider.id());
             riders.add(rider);
         }
 
@@ -104,6 +110,25 @@ public class EvalActorService {
         String token = jwtService.generateToken(user.getId(), user.getEmail(), Set.of(role.name()));
 
         return new Actor(user.getId(), user.getEmail(), role.name(), token, capacity);
+    }
+
+    /**
+     * If the request has a "near" point, put the rider on the map close to it
+     * (a random spot within about 300 m) so they can be found by the
+     * "nearest rider" query straight away. Like any rider they go offline
+     * after 60 s unless they start pinging their location.
+     */
+    private void placeRiderNear(EvalActorsRequest.Near near, Long riderId) {
+        if (near == null) {
+            return;
+        }
+        double lat = clamp(near.lat() + ThreadLocalRandom.current().nextDouble(-0.003, 0.003), -90, 90);
+        double lng = clamp(near.lng() + ThreadLocalRandom.current().nextDouble(-0.003, 0.003), -180, 180);
+        riderLocationStore.save(riderId, lat, lng);
+    }
+
+    private double clamp(double value, double min, double max) {
+        return Math.max(min, Math.min(max, value));
     }
 
     private int count(Integer value) {

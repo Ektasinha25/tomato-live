@@ -17,6 +17,7 @@ import com.tomato.live.eval.dto.EvalActorsRequest;
 import com.tomato.live.eval.dto.EvalActorsResponse;
 import com.tomato.live.rider.entity.RiderProfile;
 import com.tomato.live.rider.repository.RiderProfileRepository;
+import com.tomato.live.rider.store.RiderLocationStore;
 
 import java.util.HashSet;
 import java.util.List;
@@ -40,6 +41,7 @@ class EvalActorServiceTest {
     @Mock RiderProfileRepository riderProfileRepository;
     @Mock PasswordEncoder passwordEncoder;
     @Mock JwtService jwtService;
+    @Mock RiderLocationStore riderLocationStore;
     @InjectMocks EvalActorService service;
 
     private final AtomicLong nextId = new AtomicLong(100);
@@ -99,6 +101,33 @@ class EvalActorServiceTest {
         assertEquals(1, r.riders().get(0).capacity());
         assertTrue(r.restaurants().isEmpty());
         assertTrue(r.customers().isEmpty());
+    }
+
+    @Test
+    void ridersAreStartedOnTheMapNearThePointGiven() {
+        EvalActorsResponse r = service.createActors(request(2, null, null, null, 1));
+
+        ArgumentCaptor<Double> lat = ArgumentCaptor.forClass(Double.class);
+        ArgumentCaptor<Double> lng = ArgumentCaptor.forClass(Double.class);
+        ArgumentCaptor<Long> id = ArgumentCaptor.forClass(Long.class);
+        verify(riderLocationStore, times(2)).save(id.capture(), lat.capture(), lng.capture());
+
+        assertEquals(r.riders().get(0).id(), id.getAllValues().get(0));
+        // within about 300 m (0.003 degrees) of the "near" point 18.5204, 73.8567
+        for (int i = 0; i < 2; i++) {
+            assertEquals(18.5204, lat.getAllValues().get(i), 0.0031);
+            assertEquals(73.8567, lng.getAllValues().get(i), 0.0031);
+        }
+    }
+
+    @Test
+    void nobodyIsPlacedOnTheMapWhenThereIsNoNearPoint() {
+        service.createActors(new EvalActorsRequest(2, null, null, null, null, 1));
+
+        verify(riderLocationStore, org.mockito.Mockito.never())
+                .save(org.mockito.ArgumentMatchers.anyLong(),
+                      org.mockito.ArgumentMatchers.anyDouble(),
+                      org.mockito.ArgumentMatchers.anyDouble());
     }
 
     @Test
