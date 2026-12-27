@@ -3,12 +3,10 @@ package com.tomato.live.auth.security;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 @Configuration
@@ -17,7 +15,9 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
-                                                   JwtAuthenticationFilter jwtFilter)
+                                                   JwtAuthenticationFilter jwtFilter,
+                                                   RestAuthenticationEntryPoint authEntryPoint,
+                                                   RestAccessDeniedHandler accessDeniedHandler)
             throws Exception {
 
         http
@@ -53,9 +53,12 @@ public class SecurityConfig {
                     .requestMatchers("/api/riders/**").hasRole("RIDER")
                     .anyRequest().authenticated())
 
-            // no or bad token -> 401
-            .exceptionHandling(e -> e.authenticationEntryPoint(
-                    new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
+            // Both answers use our standard JSON error format:
+            //   no or bad token            -> 401 (RestAuthenticationEntryPoint)
+            //   logged in, wrong role      -> 403 (RestAccessDeniedHandler)
+            .exceptionHandling(e -> e
+                    .authenticationEntryPoint(authEntryPoint)
+                    .accessDeniedHandler(accessDeniedHandler))
 
             // read the token before Spring checks access
             .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);

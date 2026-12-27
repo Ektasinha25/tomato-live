@@ -7,8 +7,10 @@ import com.tomato.live.auth.repository.UserRepository;
 import com.tomato.live.order.dto.CreateOrderRequest;
 import com.tomato.live.order.dto.OrderResponse;
 import com.tomato.live.order.entity.Order;
+import com.tomato.live.order.enums.OrderStatus;
 import com.tomato.live.order.repository.OrderRepository;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,7 +30,11 @@ public class OrderService {
         this.userRepository = userRepository;
     }
 
-    @Transactional
+    // NOTE: there is deliberately NO @Transactional here.
+    // Each repository call runs in its own small transaction. That lets us
+    // catch a duplicate-key error from save() and then safely read the
+    // existing order (see step 8). Inside one big transaction, PostgreSQL
+    // would refuse any further query after the failed insert.
     public OrderResponse createOrder(
             String customerEmail,
             String idempotencyKey,
@@ -96,11 +102,118 @@ public class OrderService {
                 idempotencyKey
         );
 
-        // 8. Save the order in PostgreSQL
-        Order savedOrder = orderRepository.save(order);
+        // 8. Save the order in PostgreSQL.
+        //    If two identical requests arrive at the same instant, both can
+        //    pass the check in step 4. The database's UNIQUE constraint
+        //    (customer_id + idempotency_key) lets only one insert win.
+        //    The loser lands in the catch block and gets the winner's order.
+        try {
+            Order savedOrder = orderRepository.save(order);
 
-        // 9. Return the response
-        return mapToResponse(savedOrder);
+            // 9. Return the response
+            return mapToResponse(savedOrder);
+
+        } catch (DataIntegrityViolationException e) {
+            return orderRepository
+                    .findByCustomerIdAndIdempotencyKey(
+                            customer.getId(),
+                            idempotencyKey
+                    )
+                    .map(this::mapToResponse)
+                    .orElseThrow(() -> e);   // a different problem: rethrow it
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // CHANGE ORDER STATUS  (POST /api/orders/{id}/status)
+    // ------------------------------------------------------------------
+    @Transactional
+    public OrderResponse updateStatus(
+            Long orderId,
+            String actorEmail,
+            OrderStatus newStatus) {
+
+        // 1. Who is calling?
+        User actor = userRepository.findByEmail(actorEmail)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "User not found"
+                ));
+
+        // 2. Load the order AND lock its row, so two simultaneous updates
+        //    cannot both read the same old status.
+        Order order = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Order not found"
+                ));
+
+        // 3. Is THIS person allowed to make THIS change?  (403 if not)
+        checkActorMayChangeStatus(actor, order, newStatus);
+
+        // 4. Is this change valid in the order lifecycle?  (409 if not)
+        OrderStatus currentStatus = order.getStatus();
+
+        if (!currentStatus.canTransitionTo(newStatus)) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Cannot change order status from "
+                            + currentStatus + " to " + newStatus
+            );
+        }
+
+        // 5. Apply the change. No save() needed: the order is "managed" by
+        //    JPA inside this transaction, so the change is written to the
+        //    database automatically when the method finishes (dirty checking).
+        order.updateStatus(newStatus);
+
+        // TODO (dispatch milestone): when newStatus == READY, put the order
+        // on the dispatch queue here - AFTER the transaction commits.
+
+        return mapToResponse(order);
+    }
+
+    /**
+     * The "WHO" rules. (The lifecycle rules - "WHAT order" - live in the
+     * OrderStatus enum.)
+     *
+     *   ACCEPTED, READY  -> the restaurant that owns this order
+     *   CANCELLED        -> the customer who placed it, or the owning restaurant
+     *   PICKED_UP,       -> only the assigned rider. Riders cannot be assigned
+     *   DELIVERED           yet (dispatch is a later milestone), so for now
+     *                       only an ADMIN may do these.
+     *   ADMIN            -> may make any change that is valid in the lifecycle
+     */
+    private void checkActorMayChangeStatus(
+            User actor,
+            Order order,
+            OrderStatus newStatus) {
+
+        if (actor.getRoles().contains(Role.ADMIN)) {
+            return;
+        }
+
+        boolean isOwningRestaurant =
+                actor.getRoles().contains(Role.RESTAURANT)
+                && actor.getId().equals(order.getRestaurantId());
+
+        boolean isOrderCustomer =
+                actor.getRoles().contains(Role.CUSTOMER)
+                && actor.getId().equals(order.getCustomerId());
+
+        boolean allowed = switch (newStatus) {
+            case ACCEPTED, READY   -> isOwningRestaurant;
+            case CANCELLED         -> isOrderCustomer || isOwningRestaurant;
+            case PICKED_UP, DELIVERED -> false;   // rider assignment comes later
+            case PLACED            -> false;      // an order can never go back
+        };
+
+        if (!allowed) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "You are not allowed to change this order to " + newStatus
+            );
+        }
     }
 
     private OrderResponse mapToResponse(Order order) {

@@ -7,6 +7,10 @@ import com.tomato.live.auth.dto.UserResponse;
 import com.tomato.live.auth.entity.User;
 import com.tomato.live.auth.service.AuthService;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
+import io.swagger.v3.oas.annotations.tags.Tag;
+
 import jakarta.validation.Valid;
 
 import org.springframework.http.HttpStatus;
@@ -15,6 +19,9 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.stream.Collectors;
 
+// @SecurityRequirements with no arguments = "no token needed" for these endpoints
+@Tag(name = "Auth", description = "Register and log in (public endpoints)")
+@SecurityRequirements
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
@@ -25,6 +32,10 @@ public class AuthController {
         this.authService = authService;
     }
 
+    @Operation(
+            summary = "Register a new user",
+            description = "Always creates a CUSTOMER account. Restaurants, riders and admins "
+                    + "are created another way (they cannot self-register).")
     @PostMapping("/register")
     public ResponseEntity<UserResponse> register(
             @Valid @RequestBody RegisterRequest request) {
@@ -47,6 +58,9 @@ public class AuthController {
     }
     
 
+	@Operation(
+	        summary = "Log in",
+	        description = "Returns a JWT in accessToken. Click Authorize (top right) and paste it.")
 	@PostMapping("/login")
 	public ResponseEntity<AuthResponse> login(
 	        @Valid @RequestBody LoginRequest request) {
